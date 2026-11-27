@@ -71,7 +71,8 @@ export const useTriviaStore = defineStore('trivia', () => {
 
   const estadoJuego = ref<EstadoJuego>({
     coleccionIdActiva: estadoInicial.coleccionIdActiva ?? 'default-1',
-    indicePregunta: typeof estadoInicial.indicePregunta === 'number' ? estadoInicial.indicePregunta : 0,
+    indicePregunta:
+      typeof estadoInicial.indicePregunta === 'number' ? estadoInicial.indicePregunta : 0,
     opcionPreseleccionada: estadoInicial.opcionPreseleccionada ?? null,
     revelarRespuesta: Boolean(estadoInicial.revelarRespuesta),
     comodines: {
@@ -179,7 +180,11 @@ export const useTriviaStore = defineStore('trivia', () => {
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(String(event.data)) as SyncPayload & Partial<EstadoJuego>
-          if (data.estadoJuego || Array.isArray(data.colecciones) || Array.isArray(data.opcionesEliminadas5050)) {
+          if (
+            data.estadoJuego ||
+            Array.isArray(data.colecciones) ||
+            Array.isArray(data.opcionesEliminadas5050)
+          ) {
             aplicarEstadoRemoto(data)
           } else {
             aplicarEstadoRemoto({ estadoJuego: data })
