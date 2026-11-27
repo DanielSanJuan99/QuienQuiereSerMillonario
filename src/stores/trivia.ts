@@ -4,7 +4,14 @@ import type { Coleccion, EstadoJuego, Pregunta } from '../types/trivia'
 
 export const useTriviaStore = defineStore('trivia', () => {
   const coleccionesGuardadas = localStorage.getItem('trivia_colecciones')
-  const estadoGuardado = localStorage.getItem('trivia_estado_juego')
+
+  const estadoInicial: EstadoJuego = {
+    coleccionIdActiva: 'default-1',
+    indicePregunta: 0,
+    opcionPreseleccionada: null,
+    revelarRespuesta: false,
+    comodines: { cincuenta: false, publico: false, llamar: false },
+  }
 
   const colecciones = ref<Coleccion[]>(
     coleccionesGuardadas
@@ -28,45 +35,59 @@ export const useTriviaStore = defineStore('trivia', () => {
         ],
   )
 
-  // FIX 1: Se agrega opcionPreseleccionada explícitamente en el estado inicial
-  const estadoJuego = ref<EstadoJuego>(
-    estadoGuardado
-      ? JSON.parse(estadoGuardado)
-      : {
-          coleccionIdActiva: 'default-1',
-          indicePregunta: 0,
-          opcionPreseleccionada: null,
-          revelarRespuesta: false,
-          comodines: { cincuenta: false, publico: false, llamar: false },
-        },
-  )
+  const estadoJuego = ref<EstadoJuego>(estadoInicial)
 
-  // Persistencia automática
-  watch(
-    colecciones,
-    (nuevas) => localStorage.setItem('trivia_colecciones', JSON.stringify(nuevas)),
-    { deep: true },
-  )
+  // Control para evitar rebotes de eventos
+  let isReceiving = false
 
-  watch(
-    estadoJuego,
-    (nuevo) => localStorage.setItem('trivia_estado_juego', JSON.stringify(nuevo)),
-    { deep: true },
-  )
+  // Conexión nativa apuntando a la ruta dedicada
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const wsUrl = `${protocol}//${window.location.host}/ws-trivia`
+  const ws = new WebSocket(wsUrl)
 
-  // Sincronización instantánea en OBS / Pestañas cruzadas
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'trivia_estado_juego' && e.newValue) {
-        estadoJuego.value = JSON.parse(e.newValue)
-      }
-      if (e.key === 'trivia_colecciones' && e.newValue) {
-        colecciones.value = JSON.parse(e.newValue)
-      }
-    })
+  ws.onopen = () => {
+    console.log('Conectado al WebSocket de Trivia')
   }
 
-  // Getters
+  // Escuchar eventos sin disparar el watcher de reemisión
+  ws.onmessage = (event) => {
+    try {
+      const nuevoEstado = JSON.parse(event.data)
+      isReceiving = true
+      Object.assign(estadoJuego.value, nuevoEstado)
+      setTimeout(() => {
+        isReceiving = false
+      }, 50)
+    } catch (e) {
+      console.error('Error al procesar estado recibido:', e)
+    }
+  }
+
+  ws.onerror = (err) => {
+    console.warn('Advertencia en WebSocket cliente:', err)
+  }
+
+  // Transmitir únicamente si la acción fue generada por el usuario
+  watch(
+    estadoJuego,
+    (nuevo) => {
+      if (isReceiving) return
+
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(nuevo))
+      }
+    },
+    { deep: true },
+  )
+
+  watch(
+    colecciones,
+    (nuevas) => {
+      localStorage.setItem('trivia_colecciones', JSON.stringify(nuevas))
+    },
+    { deep: true },
+  )
+
   const coleccionActiva = computed(() =>
     colecciones.value.find((c) => c.id === estadoJuego.value.coleccionIdActiva),
   )
@@ -76,7 +97,6 @@ export const useTriviaStore = defineStore('trivia', () => {
     return coleccionActiva.value.preguntas[estadoJuego.value.indicePregunta] || null
   })
 
-  // Acciones
   function crearColeccion(nombre: string) {
     const nueva: Coleccion = {
       id: Date.now().toString(),
@@ -141,6 +161,23 @@ export const useTriviaStore = defineStore('trivia', () => {
     estadoJuego.value.comodines[tipo] = !estadoJuego.value.comodines[tipo]
   }
 
+  function eliminarPregunta(coleccionId: string, preguntaId: string) {
+    const coleccion = colecciones.value.find((c) => c.id === coleccionId)
+    if (coleccion) {
+      coleccion.preguntas = coleccion.preguntas.filter((p) => p.id !== preguntaId)
+    }
+  }
+
+  function editarPregunta(coleccionId: string, preguntaEditada: Pregunta) {
+    const coleccion = colecciones.value.find((c) => c.id === coleccionId)
+    if (coleccion) {
+      const index = coleccion.preguntas.findIndex((p) => p.id === preguntaEditada.id)
+      if (index !== -1) {
+        coleccion.preguntas[index] = { ...preguntaEditada }
+      }
+    }
+  }
+
   return {
     colecciones,
     estadoJuego,
@@ -154,5 +191,7 @@ export const useTriviaStore = defineStore('trivia', () => {
     anteriorPregunta,
     toggleRevelar,
     toggleComodin,
+    eliminarPregunta,
+    editarPregunta,
   }
 })

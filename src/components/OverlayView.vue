@@ -1,8 +1,16 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useTriviaStore } from '../stores/trivia'
 import { Users, Phone, HelpCircle } from 'lucide-vue-next'
 
 const store = useTriviaStore()
+
+onMounted(() => {
+  const estadoGuardado = localStorage.getItem('trivia_estado_juego')
+  if (estadoGuardado) {
+    Object.assign(store.estadoJuego, JSON.parse(estadoGuardado))
+  }
+})
 
 const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
   const preseleccionada = store.estadoJuego.opcionPreseleccionada === opcion
@@ -29,7 +37,7 @@ const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
     class="w-screen h-screen bg-transparent flex flex-col justify-end items-center pb-12 font-sans select-none overflow-hidden"
   >
     <div v-if="store.preguntaActual" class="w-11/12 max-w-5xl space-y-4">
-      <!-- Comodines en la esquina superior del marco -->
+      <!-- Comodines -->
       <div class="flex justify-end gap-3 px-2">
         <div
           :class="[
@@ -68,7 +76,7 @@ const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
         </div>
       </div>
 
-      <!-- Tarjeta de Trivia -->
+      <!-- Tarjeta -->
       <div
         class="bg-slate-950/95 border-2 border-amber-500/60 rounded-3xl p-8 text-white shadow-[0_0_50px_rgba(245,158,11,0.2)] backdrop-blur-xl"
       >

@@ -6,7 +6,13 @@ const route = useRoute()
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-950 font-sans selection:bg-blue-500 selection:text-white">
+  <div
+    class="min-h-screen font-sans selection:bg-blue-500 selection:text-white transition-colors"
+    :class="{
+      'bg-slate-950 overflow-y-auto': route.path !== '/overlay',
+      'bg-transparent overflow-hidden': route.path === '/overlay',
+    }"
+  >
     <!-- Navbar visible únicamente fuera del Overlay -->
     <header
       v-if="route.path !== '/overlay'"
