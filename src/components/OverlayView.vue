@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useTriviaStore, type OpcionLetra } from '../stores/trivia'
 import { Users, Phone, HelpCircle } from 'lucide-vue-next'
 
@@ -44,6 +44,24 @@ const getClaseOpcion = (opcion: OpcionLetra) => {
 
   return 'bg-slate-900/90 border-slate-700/80 text-slate-200'
 }
+
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  const estadoGuardado = localStorage.getItem('trivia_estado_juego')
+  if (!estadoGuardado) return
+  try {
+    const parsed = JSON.parse(estadoGuardado) as Partial<typeof store.estadoJuego>
+    Object.assign(store.estadoJuego, parsed, {
+      comodines: {
+        cincuenta: Boolean(parsed.comodines?.cincuenta ?? store.estadoJuego.comodines.cincuenta),
+        publico: Boolean(parsed.comodines?.publico ?? store.estadoJuego.comodines.publico),
+        llamar: Boolean(parsed.comodines?.llamar ?? store.estadoJuego.comodines.llamar),
+      },
+    })
+  } catch {
+    // Ignorar JSON corrupto en localStorage
+  }
+})
 </script>
 
 <template>
@@ -51,7 +69,7 @@ const getClaseOpcion = (opcion: OpcionLetra) => {
     class="w-screen h-screen bg-transparent flex flex-col justify-end items-center pb-12 font-sans select-none overflow-hidden"
   >
     <div v-if="store.preguntaActual" class="w-11/12 max-w-5xl space-y-4">
-      <!-- Comodines en la esquina superior del marco -->
+      <!-- Comodines -->
       <div class="flex justify-end gap-3 px-2">
         <div
           :class="[
@@ -90,7 +108,7 @@ const getClaseOpcion = (opcion: OpcionLetra) => {
         </div>
       </div>
 
-      <!-- Tarjeta de Trivia -->
+      <!-- Tarjeta -->
       <div
         class="bg-slate-950/95 border-2 border-amber-500/60 rounded-3xl p-8 text-white shadow-[0_0_50px_rgba(245,158,11,0.2)] backdrop-blur-xl"
       >

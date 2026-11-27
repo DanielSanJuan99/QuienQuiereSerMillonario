@@ -4,6 +4,12 @@ import type { Coleccion, EstadoJuego, Pregunta } from '../types/trivia'
 
 export type OpcionLetra = 'A' | 'B' | 'C' | 'D'
 
+interface SyncPayload {
+  colecciones?: Coleccion[]
+  estadoJuego?: Partial<EstadoJuego>
+  opcionesEliminadas5050?: OpcionLetra[]
+}
+
 const OPCIONES: OpcionLetra[] = ['A', 'B', 'C', 'D']
 const STORAGE_COLECCIONES = 'trivia_colecciones'
 const STORAGE_ESTADO = 'trivia_estado_juego'
@@ -58,7 +64,7 @@ export const useTriviaStore = defineStore('trivia', () => {
     ),
   )
 
-  const estadoInicial = parseSafe<EstadoJuego>(
+  const estadoInicial = parseSafe<Partial<EstadoJuego>>(
     typeof window !== 'undefined' ? localStorage.getItem(STORAGE_ESTADO) : null,
     estadoDefault,
   )
@@ -82,6 +88,39 @@ export const useTriviaStore = defineStore('trivia', () => {
     ),
   )
 
+  let ws: WebSocket | null = null
+
+  function aplicarEstadoRemoto(payload: SyncPayload) {
+    aplicandoRemoto = true
+    try {
+      if (Array.isArray(payload.colecciones)) {
+        colecciones.value = payload.colecciones
+      }
+      if (payload.estadoJuego) {
+        Object.assign(estadoJuego.value, payload.estadoJuego, {
+          comodines: {
+            cincuenta: Boolean(
+              payload.estadoJuego.comodines?.cincuenta ?? estadoJuego.value.comodines.cincuenta,
+            ),
+            publico: Boolean(
+              payload.estadoJuego.comodines?.publico ?? estadoJuego.value.comodines.publico,
+            ),
+            llamar: Boolean(
+              payload.estadoJuego.comodines?.llamar ?? estadoJuego.value.comodines.llamar,
+            ),
+          },
+        })
+      }
+      if (Array.isArray(payload.opcionesEliminadas5050)) {
+        opcionesEliminadas5050.value = payload.opcionesEliminadas5050
+      }
+    } finally {
+      queueMicrotask(() => {
+        aplicandoRemoto = false
+      })
+    }
+  }
+
   function emitirSync() {
     if (typeof window === 'undefined' || aplicandoRemoto) return
 
@@ -93,21 +132,68 @@ export const useTriviaStore = defineStore('trivia', () => {
     localStorage.setItem(STORAGE_ESTADO, JSON.stringify(snapshotEstado))
     localStorage.setItem(STORAGE_5050, JSON.stringify(snapshot5050))
 
-    channel?.postMessage({
+    const mensaje: SyncPayload = {
       colecciones: snapshotColecciones,
       estadoJuego: snapshotEstado,
       opcionesEliminadas5050: snapshot5050,
-    })
+    }
+
+    channel?.postMessage(mensaje)
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(mensaje))
+    }
   }
 
-  function ejecutarSinSync(fn: () => void) {
-    aplicandoRemoto = true
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_ESTADO && e.newValue) {
+        aplicarEstadoRemoto({
+          estadoJuego: parseSafe<Partial<EstadoJuego>>(e.newValue, estadoJuego.value),
+        })
+      }
+      if (e.key === STORAGE_COLECCIONES && e.newValue) {
+        aplicarEstadoRemoto({
+          colecciones: parseSafe<Coleccion[]>(e.newValue, colecciones.value),
+        })
+      }
+      if (e.key === STORAGE_5050 && e.newValue) {
+        aplicarEstadoRemoto({
+          opcionesEliminadas5050: parseSafe<OpcionLetra[]>(e.newValue, []),
+        })
+      }
+    })
+
+    if (channel) {
+      channel.onmessage = (event: MessageEvent<SyncPayload>) => {
+        if (!event.data) return
+        aplicarEstadoRemoto(event.data)
+      }
+    }
+
     try {
-      fn()
-    } finally {
-      queueMicrotask(() => {
-        aplicandoRemoto = false
-      })
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const wsUrl = `${protocol}//${window.location.host}/ws-trivia`
+      ws = new WebSocket(wsUrl)
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(String(event.data)) as SyncPayload & Partial<EstadoJuego>
+          if (data.estadoJuego || Array.isArray(data.colecciones) || Array.isArray(data.opcionesEliminadas5050)) {
+            aplicarEstadoRemoto(data)
+          } else {
+            aplicarEstadoRemoto({ estadoJuego: data })
+          }
+        } catch (err) {
+          console.error('Error al procesar estado recibido por WebSocket:', err)
+        }
+      }
+
+      ws.onerror = (err) => {
+        console.warn('Advertencia en WebSocket cliente:', err)
+      }
+    } catch {
+      ws = null
     }
   }
 
@@ -116,52 +202,6 @@ export const useTriviaStore = defineStore('trivia', () => {
   watch(estadoJuego, emitirSync, { deep: true })
   watch(opcionesEliminadas5050, emitirSync, { deep: true })
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', (e) => {
-      ejecutarSinSync(() => {
-        if (e.key === STORAGE_ESTADO && e.newValue) {
-          const parsed = parseSafe<EstadoJuego>(e.newValue, estadoJuego.value)
-          Object.assign(estadoJuego.value, parsed, {
-            comodines: {
-              cincuenta: Boolean(parsed.comodines?.cincuenta),
-              publico: Boolean(parsed.comodines?.publico),
-              llamar: Boolean(parsed.comodines?.llamar),
-            },
-          })
-        }
-        if (e.key === STORAGE_COLECCIONES && e.newValue) {
-          colecciones.value = parseSafe<Coleccion[]>(e.newValue, colecciones.value)
-        }
-        if (e.key === STORAGE_5050 && e.newValue) {
-          opcionesEliminadas5050.value = parseSafe<OpcionLetra[]>(e.newValue, [])
-        }
-      })
-    })
-
-    if (channel) {
-      channel.onmessage = (event) => {
-        if (!event.data) return
-        ejecutarSinSync(() => {
-          if (Array.isArray(event.data.colecciones)) {
-            colecciones.value = event.data.colecciones
-          }
-          if (event.data.estadoJuego) {
-            Object.assign(estadoJuego.value, event.data.estadoJuego, {
-              comodines: {
-                cincuenta: Boolean(event.data.estadoJuego.comodines?.cincuenta),
-                publico: Boolean(event.data.estadoJuego.comodines?.publico),
-                llamar: Boolean(event.data.estadoJuego.comodines?.llamar),
-              },
-            })
-          }
-          if (Array.isArray(event.data.opcionesEliminadas5050)) {
-            opcionesEliminadas5050.value = event.data.opcionesEliminadas5050
-          }
-        })
-      }
-    }
-  }
-
   // Getters
   const coleccionActiva = computed(() =>
     colecciones.value.find((c) => c.id === estadoJuego.value.coleccionIdActiva),
@@ -169,7 +209,7 @@ export const useTriviaStore = defineStore('trivia', () => {
 
   const preguntaActual = computed(() => {
     if (!coleccionActiva.value) return null
-    return coleccionActiva.value.preguntas[estadoJuego.value.indicePregunta] || null
+    return coleccionActiva.value.preguntas[estadoJuego.value.indicePregunta] ?? null
   })
 
   function limpiarEstadoPregunta() {
@@ -216,6 +256,21 @@ export const useTriviaStore = defineStore('trivia', () => {
         id: Date.now().toString(),
       })
     }
+  }
+
+  function editarPregunta(coleccionId: string, preguntaEditada: Pregunta) {
+    const coleccion = colecciones.value.find((c) => c.id === coleccionId)
+    if (!coleccion) return
+    const index = coleccion.preguntas.findIndex((p) => p.id === preguntaEditada.id)
+    if (index !== -1) {
+      coleccion.preguntas[index] = { ...preguntaEditada }
+    }
+  }
+
+  function eliminarPregunta(coleccionId: string, preguntaId: string) {
+    const coleccion = colecciones.value.find((c) => c.id === coleccionId)
+    if (!coleccion) return
+    coleccion.preguntas = coleccion.preguntas.filter((p) => p.id !== preguntaId)
   }
 
   function seleccionarColeccion(id: string) {
@@ -286,6 +341,8 @@ export const useTriviaStore = defineStore('trivia', () => {
     preguntaActual,
     crearColeccion,
     agregarPregunta,
+    editarPregunta,
+    eliminarPregunta,
     seleccionarColeccion,
     preseleccionarOpcion,
     siguientePregunta,
