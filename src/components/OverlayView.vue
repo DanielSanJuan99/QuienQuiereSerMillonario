@@ -1,41 +1,110 @@
 <script setup lang="ts">
 import { useTriviaStore } from '../stores/trivia'
+import { Users, Phone, HelpCircle } from 'lucide-vue-next'
 
 const store = useTriviaStore()
+
+const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
+  const preseleccionada = store.estadoJuego.opcionPreseleccionada === opcion
+  const esCorrecta = store.preguntaActual?.correcta === opcion
+  const revelada = store.estadoJuego.revelarRespuesta
+
+  if (revelada) {
+    if (esCorrecta) {
+      return 'bg-gradient-to-r from-emerald-600 to-teal-600 border-emerald-400 text-white font-bold shadow-[0_0_30px_rgba(16,185,129,0.5)] scale-[1.02]'
+    }
+    if (preseleccionada && !esCorrecta) {
+      return 'bg-gradient-to-r from-rose-600 to-red-600 border-rose-400 text-white font-bold shadow-[0_0_30px_rgba(225,29,72,0.5)]'
+    }
+  } else if (preseleccionada) {
+    return 'bg-amber-500/20 border-amber-400 text-amber-300 font-bold shadow-[0_0_25px_rgba(245,158,11,0.3)] scale-[1.01]'
+  }
+
+  return 'bg-slate-900/90 border-slate-700/80 text-slate-200'
+}
 </script>
 
 <template>
   <main
-    class="w-screen h-screen bg-transparent flex flex-col justify-end items-center pb-12 font-sans select-none"
+    class="w-screen h-screen bg-transparent flex flex-col justify-end items-center pb-12 font-sans select-none overflow-hidden"
   >
-    <div
-      v-if="store.preguntaActual"
-      class="w-11/12 max-w-4xl bg-slate-900/95 border-2 border-blue-500 rounded-2xl p-6 text-white shadow-2xl backdrop-blur-md"
-    >
-      <div class="text-center mb-6">
-        <span class="text-xs text-blue-400 font-bold uppercase tracking-wider">
-          Pregunta {{ store.estadoJuego.indicePregunta + 1 }}
-        </span>
-        <h1 class="text-2xl font-bold mt-1 leading-snug">{{ store.preguntaActual.enunciado }}</h1>
-      </div>
-
-      <div class="grid grid-cols-2 gap-4">
+    <div v-if="store.preguntaActual" class="w-11/12 max-w-5xl space-y-4">
+      <!-- Comodines en la esquina superior del marco -->
+      <div class="flex justify-end gap-3 px-2">
         <div
-          v-for="opcion in ['A', 'B', 'C', 'D'] as const"
-          :key="opcion"
           :class="[
-            'p-3 rounded-xl border flex items-center gap-3 transition-colors duration-300',
-            store.estadoJuego.revelarRespuesta && store.preguntaActual.correcta === opcion
-              ? 'bg-emerald-600 border-emerald-400 text-white font-bold'
-              : 'bg-slate-800/90 border-slate-700 text-slate-200',
+            'flex items-center gap-2 px-4 py-2 rounded-xl border font-bold text-xs tracking-wider transition-all duration-300',
+            store.estadoJuego.comodines.cincuenta
+              ? 'bg-slate-900/40 border-slate-800 text-slate-600 line-through opacity-50'
+              : 'bg-slate-900/90 border-amber-500/40 text-amber-400 shadow-lg shadow-amber-500/10',
           ]"
         >
-          <span class="text-amber-400 font-bold text-lg">{{ opcion }}:</span>
-          <span>{{
-            store.preguntaActual[
-              `opcion_${opcion.toLowerCase()}` as keyof typeof store.preguntaActual
-            ]
-          }}</span>
+          <HelpCircle class="w-4 h-4" />
+          <span>50 : 50</span>
+        </div>
+
+        <div
+          :class="[
+            'flex items-center gap-2 px-4 py-2 rounded-xl border font-bold text-xs tracking-wider transition-all duration-300',
+            store.estadoJuego.comodines.publico
+              ? 'bg-slate-900/40 border-slate-800 text-slate-600 line-through opacity-50'
+              : 'bg-slate-900/90 border-amber-500/40 text-amber-400 shadow-lg shadow-amber-500/10',
+          ]"
+        >
+          <Users class="w-4 h-4" />
+          <span>PÚBLICO</span>
+        </div>
+
+        <div
+          :class="[
+            'flex items-center gap-2 px-4 py-2 rounded-xl border font-bold text-xs tracking-wider transition-all duration-300',
+            store.estadoJuego.comodines.llamar
+              ? 'bg-slate-900/40 border-slate-800 text-slate-600 line-through opacity-50'
+              : 'bg-slate-900/90 border-amber-500/40 text-amber-400 shadow-lg shadow-amber-500/10',
+          ]"
+        >
+          <Phone class="w-4 h-4" />
+          <span>LLAMADA</span>
+        </div>
+      </div>
+
+      <!-- Tarjeta de Trivia -->
+      <div
+        class="bg-slate-950/95 border-2 border-amber-500/60 rounded-3xl p-8 text-white shadow-[0_0_50px_rgba(245,158,11,0.2)] backdrop-blur-xl"
+      >
+        <div class="text-center mb-8">
+          <span
+            class="inline-block px-4 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 font-extrabold text-xs tracking-widest uppercase mb-3"
+          >
+            Pregunta {{ store.estadoJuego.indicePregunta + 1 }}
+          </span>
+          <h1 class="text-3xl font-extrabold leading-snug tracking-wide text-slate-100">
+            {{ store.preguntaActual.enunciado }}
+          </h1>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div
+            v-for="opcion in ['A', 'B', 'C', 'D'] as const"
+            :key="opcion"
+            :class="[
+              'relative overflow-hidden p-4 rounded-2xl border-2 flex items-center gap-4 transition-all duration-300',
+              getClaseOpcion(opcion),
+            ]"
+          >
+            <span
+              class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 font-black flex items-center justify-center shrink-0"
+            >
+              {{ opcion }}
+            </span>
+            <span class="text-lg font-medium">
+              {{
+                store.preguntaActual[
+                  `opcion_${opcion.toLowerCase()}` as keyof typeof store.preguntaActual
+                ]
+              }}
+            </span>
+          </div>
         </div>
       </div>
     </div>

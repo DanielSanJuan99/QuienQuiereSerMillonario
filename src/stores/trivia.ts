@@ -28,12 +28,14 @@ export const useTriviaStore = defineStore('trivia', () => {
         ],
   )
 
+  // FIX 1: Se agrega opcionPreseleccionada explícitamente en el estado inicial
   const estadoJuego = ref<EstadoJuego>(
     estadoGuardado
       ? JSON.parse(estadoGuardado)
       : {
-          coleccionIdActiva: 'ejemplo-1',
+          coleccionIdActiva: 'default-1',
           indicePregunta: 0,
+          opcionPreseleccionada: null,
           revelarRespuesta: false,
           comodines: { cincuenta: false, publico: false, llamar: false },
         },
@@ -100,7 +102,16 @@ export const useTriviaStore = defineStore('trivia', () => {
   function seleccionarColeccion(id: string) {
     estadoJuego.value.coleccionIdActiva = id
     estadoJuego.value.indicePregunta = 0
+    estadoJuego.value.opcionPreseleccionada = null
     estadoJuego.value.revelarRespuesta = false
+  }
+
+  function preseleccionarOpcion(opcion: 'A' | 'B' | 'C' | 'D') {
+    if (estadoJuego.value.opcionPreseleccionada === opcion) {
+      estadoJuego.value.opcionPreseleccionada = null
+    } else {
+      estadoJuego.value.opcionPreseleccionada = opcion
+    }
   }
 
   function siguientePregunta() {
@@ -109,6 +120,7 @@ export const useTriviaStore = defineStore('trivia', () => {
       estadoJuego.value.indicePregunta < coleccionActiva.value.preguntas.length - 1
     ) {
       estadoJuego.value.indicePregunta++
+      estadoJuego.value.opcionPreseleccionada = null
       estadoJuego.value.revelarRespuesta = false
     }
   }
@@ -116,12 +128,17 @@ export const useTriviaStore = defineStore('trivia', () => {
   function anteriorPregunta() {
     if (estadoJuego.value.indicePregunta > 0) {
       estadoJuego.value.indicePregunta--
+      estadoJuego.value.opcionPreseleccionada = null
       estadoJuego.value.revelarRespuesta = false
     }
   }
 
   function toggleRevelar() {
     estadoJuego.value.revelarRespuesta = !estadoJuego.value.revelarRespuesta
+  }
+
+  function toggleComodin(tipo: 'cincuenta' | 'publico' | 'llamar') {
+    estadoJuego.value.comodines[tipo] = !estadoJuego.value.comodines[tipo]
   }
 
   return {
@@ -132,8 +149,10 @@ export const useTriviaStore = defineStore('trivia', () => {
     crearColeccion,
     agregarPregunta,
     seleccionarColeccion,
+    preseleccionarOpcion,
     siguientePregunta,
     anteriorPregunta,
     toggleRevelar,
+    toggleComodin,
   }
 })

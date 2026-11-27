@@ -17,6 +17,7 @@ export interface Coleccion {
 export interface EstadoJuego {
   coleccionIdActiva: string | null
   indicePregunta: number
+  opcionPreseleccionada: 'A' | 'B' | 'C' | 'D' | null
   revelarRespuesta: boolean
   comodines: {
     cincuenta: boolean // Elimina dos opciones al azar evitando eliminar la opción correcta

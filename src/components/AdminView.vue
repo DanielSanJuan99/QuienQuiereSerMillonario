@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useTriviaStore } from '../stores/trivia'
+import { FolderPlus, Save } from 'lucide-vue-next'
 
 const store = useTriviaStore()
 
@@ -53,7 +54,10 @@ const handleGuardarPregunta = () => {
   <div class="max-w-4xl mx-auto p-8 space-y-8">
     <!-- Crear Colección -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
-      <h2 class="text-lg font-bold text-white">Crear Nueva Colección</h2>
+      <h2 class="text-lg font-bold text-white flex items-center gap-2">
+        <FolderPlus class="w-5 h-5 text-blue-400" />
+        <span>Crear Nueva Colección</span>
+      </h2>
       <div class="flex gap-3">
         <input
           v-model="nombreNuevaColeccion"
@@ -62,9 +66,9 @@ const handleGuardarPregunta = () => {
         />
         <button
           @click="handleCrearColeccion"
-          class="bg-blue-600 hover:bg-blue-500 text-white font-bold px-6 py-2.5 rounded-xl transition-all shadow-lg shadow-blue-600/30"
+          class="bg-blue-600 hover:bg-blue-500 text-white font-bold px-6 py-2.5 rounded-xl transition-all shadow-lg shadow-blue-600/30 flex items-center gap-2"
         >
-          Crear
+          <span>Crear</span>
         </button>
       </div>
     </div>
@@ -157,9 +161,10 @@ const handleGuardarPregunta = () => {
         <button
           @click="handleGuardarPregunta"
           :disabled="!coleccionSeleccionadaId || !enunciado"
-          class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:opacity-40 text-white font-extrabold py-3.5 rounded-xl transition-all shadow-lg shadow-emerald-600/20"
+          class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:opacity-40 text-white font-extrabold py-3.5 rounded-xl transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2"
         >
-          Guardar Pregunta
+          <Save class="w-5 h-5" />
+          <span>Guardar Pregunta</span>
         </button>
       </div>
     </div>
