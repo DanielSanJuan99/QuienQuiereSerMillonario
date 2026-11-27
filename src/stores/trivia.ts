@@ -90,6 +90,7 @@ export const useTriviaStore = defineStore('trivia', () => {
   )
 
   let ws: WebSocket | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 
   function aplicarEstadoRemoto(payload: SyncPayload) {
     aplicandoRemoto = true
@@ -129,9 +130,13 @@ export const useTriviaStore = defineStore('trivia', () => {
     const snapshotEstado = JSON.parse(JSON.stringify(estadoJuego.value)) as EstadoJuego
     const snapshot5050 = [...opcionesEliminadas5050.value]
 
-    localStorage.setItem(STORAGE_COLECCIONES, JSON.stringify(snapshotColecciones))
-    localStorage.setItem(STORAGE_ESTADO, JSON.stringify(snapshotEstado))
-    localStorage.setItem(STORAGE_5050, JSON.stringify(snapshot5050))
+    try {
+      localStorage.setItem(STORAGE_COLECCIONES, JSON.stringify(snapshotColecciones))
+      localStorage.setItem(STORAGE_ESTADO, JSON.stringify(snapshotEstado))
+      localStorage.setItem(STORAGE_5050, JSON.stringify(snapshot5050))
+    } catch {
+      // Ignorar si el almacenamiento local no está disponible
+    }
 
     const mensaje: SyncPayload = {
       colecciones: snapshotColecciones,
@@ -143,6 +148,53 @@ export const useTriviaStore = defineStore('trivia', () => {
 
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(mensaje))
+    }
+  }
+
+  function conectarWebSocket() {
+    if (typeof window === 'undefined') return
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return
+    }
+
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const wsUrl = `${protocol}//${window.location.host}/ws-trivia`
+      const socket = new WebSocket(wsUrl)
+      ws = socket
+
+      socket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(String(event.data)) as SyncPayload & Partial<EstadoJuego>
+          if (
+            data.estadoJuego ||
+            Array.isArray(data.colecciones) ||
+            Array.isArray(data.opcionesEliminadas5050)
+          ) {
+            aplicarEstadoRemoto(data)
+          } else {
+            aplicarEstadoRemoto({ estadoJuego: data })
+          }
+        } catch (err) {
+          console.error('Error al procesar estado recibido por WebSocket:', err)
+        }
+      }
+
+      socket.onclose = () => {
+        if (ws === socket) ws = null
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null
+            conectarWebSocket()
+          }, 2000)
+        }
+      }
+
+      socket.onerror = () => {
+        // Evitar ruido cuando /ws-trivia no está activo
+      }
+    } catch {
+      ws = null
     }
   }
 
@@ -172,34 +224,7 @@ export const useTriviaStore = defineStore('trivia', () => {
       }
     }
 
-    try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const wsUrl = `${protocol}//${window.location.host}/ws-trivia`
-      ws = new WebSocket(wsUrl)
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(String(event.data)) as SyncPayload & Partial<EstadoJuego>
-          if (
-            data.estadoJuego ||
-            Array.isArray(data.colecciones) ||
-            Array.isArray(data.opcionesEliminadas5050)
-          ) {
-            aplicarEstadoRemoto(data)
-          } else {
-            aplicarEstadoRemoto({ estadoJuego: data })
-          }
-        } catch (err) {
-          console.error('Error al procesar estado recibido por WebSocket:', err)
-        }
-      }
-
-      ws.onerror = (err) => {
-        console.warn('Advertencia en WebSocket cliente:', err)
-      }
-    } catch {
-      ws = null
-    }
+    conectarWebSocket()
   }
 
   // Persistencia y sincronización automática

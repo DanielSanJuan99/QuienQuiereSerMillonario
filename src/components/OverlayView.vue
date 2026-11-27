@@ -7,12 +7,36 @@ const store = useTriviaStore()
 
 const letras: OpcionLetra[] = ['A', 'B', 'C', 'D']
 
-const eliminadas5050 = computed<OpcionLetra[]>(() =>
-  Array.isArray(store.opcionesEliminadas5050) ? store.opcionesEliminadas5050 : [],
-)
+const eliminadas5050 = computed<OpcionLetra[]>(() => {
+  if (!store.estadoJuego.comodines.cincuenta) {
+    return []
+  }
 
-const estaEliminada5050 = (opcion: OpcionLetra) =>
-  !store.estadoJuego.revelarRespuesta && eliminadas5050.value.includes(opcion)
+  if (Array.isArray(store.opcionesEliminadas5050) && store.opcionesEliminadas5050.length > 0) {
+    return store.opcionesEliminadas5050
+  }
+
+  const correcta = store.preguntaActual?.correcta
+  if (!correcta) return []
+
+  const incorrectas = letras.filter((op) => op !== correcta)
+  const semillaBase = `${store.preguntaActual?.id ?? ''}-${store.preguntaActual?.enunciado ?? ''}`
+  let hash = 0
+  for (let i = 0; i < semillaBase.length; i++) {
+    hash = (hash * 31 + semillaBase.charCodeAt(i)) >>> 0
+  }
+
+  const copia = [...incorrectas]
+  if (copia.length > 1) {
+    const idx = hash % copia.length
+    const eliminadoExtra = copia.splice(idx, 1)[0]
+    return copia.slice(0, 1).concat(eliminadoExtra ? [eliminadoExtra] : [])
+  }
+
+  return copia.slice(0, 2)
+})
+
+const estaEliminada5050 = (opcion: OpcionLetra) => eliminadas5050.value.includes(opcion)
 
 const obtenerTextoOpcion = (letra: OpcionLetra): string => {
   const p = store.preguntaActual
@@ -47,17 +71,29 @@ const getClaseOpcion = (opcion: OpcionLetra) => {
 
 onMounted(() => {
   if (typeof window === 'undefined') return
-  const estadoGuardado = localStorage.getItem('trivia_estado_juego')
-  if (!estadoGuardado) return
+
   try {
-    const parsed = JSON.parse(estadoGuardado) as Partial<typeof store.estadoJuego>
-    Object.assign(store.estadoJuego, parsed, {
-      comodines: {
-        cincuenta: Boolean(parsed.comodines?.cincuenta ?? store.estadoJuego.comodines.cincuenta),
-        publico: Boolean(parsed.comodines?.publico ?? store.estadoJuego.comodines.publico),
-        llamar: Boolean(parsed.comodines?.llamar ?? store.estadoJuego.comodines.llamar),
-      },
-    })
+    const estadoGuardado = localStorage.getItem('trivia_estado_juego')
+    if (estadoGuardado) {
+      const parsed = JSON.parse(estadoGuardado) as Partial<typeof store.estadoJuego>
+      Object.assign(store.estadoJuego, parsed, {
+        comodines: {
+          cincuenta: Boolean(parsed.comodines?.cincuenta ?? store.estadoJuego.comodines.cincuenta),
+          publico: Boolean(parsed.comodines?.publico ?? store.estadoJuego.comodines.publico),
+          llamar: Boolean(parsed.comodines?.llamar ?? store.estadoJuego.comodines.llamar),
+        },
+      })
+    }
+
+    const eliminadasGuardadas = localStorage.getItem('trivia_5050_eliminadas')
+    if (eliminadasGuardadas) {
+      const parsed5050 = JSON.parse(eliminadasGuardadas) as unknown
+      if (Array.isArray(parsed5050)) {
+        store.opcionesEliminadas5050 = parsed5050.filter(
+          (op): op is OpcionLetra => op === 'A' || op === 'B' || op === 'C' || op === 'D',
+        )
+      }
+    }
   } catch {
     // Ignorar JSON corrupto en localStorage
   }
@@ -129,7 +165,7 @@ onMounted(() => {
             :key="opcion"
             :class="[
               'relative overflow-hidden p-4 rounded-2xl border-2 flex items-center gap-4 transition-all duration-300',
-              estaEliminada5050(opcion) ? 'invisible' : '',
+              estaEliminada5050(opcion) ? 'opacity-0 pointer-events-none' : '',
               getClaseOpcion(opcion),
             ]"
           >
