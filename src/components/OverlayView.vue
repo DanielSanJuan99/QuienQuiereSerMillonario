@@ -1,10 +1,32 @@
 <script setup lang="ts">
-import { useTriviaStore } from '../stores/trivia'
+import { computed } from 'vue'
+import { useTriviaStore, type OpcionLetra } from '../stores/trivia'
 import { Users, Phone, HelpCircle } from 'lucide-vue-next'
 
 const store = useTriviaStore()
 
-const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
+const letras: OpcionLetra[] = ['A', 'B', 'C', 'D']
+
+const eliminadas5050 = computed<OpcionLetra[]>(() =>
+  Array.isArray(store.opcionesEliminadas5050) ? store.opcionesEliminadas5050 : [],
+)
+
+const estaEliminada5050 = (opcion: OpcionLetra) =>
+  !store.estadoJuego.revelarRespuesta && eliminadas5050.value.includes(opcion)
+
+const obtenerTextoOpcion = (letra: OpcionLetra): string => {
+  const p = store.preguntaActual
+  if (!p) return ''
+  const mapa: Record<OpcionLetra, string> = {
+    A: p.opcion_a,
+    B: p.opcion_b,
+    C: p.opcion_c,
+    D: p.opcion_d,
+  }
+  return mapa[letra] ?? ''
+}
+
+const getClaseOpcion = (opcion: OpcionLetra) => {
   const preseleccionada = store.estadoJuego.opcionPreseleccionada === opcion
   const esCorrecta = store.preguntaActual?.correcta === opcion
   const revelada = store.estadoJuego.revelarRespuesta
@@ -85,10 +107,11 @@ const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
 
         <div class="grid grid-cols-2 gap-4">
           <div
-            v-for="opcion in ['A', 'B', 'C', 'D'] as const"
+            v-for="opcion in letras"
             :key="opcion"
             :class="[
               'relative overflow-hidden p-4 rounded-2xl border-2 flex items-center gap-4 transition-all duration-300',
+              estaEliminada5050(opcion) ? 'invisible' : '',
               getClaseOpcion(opcion),
             ]"
           >
@@ -98,11 +121,7 @@ const getClaseOpcion = (opcion: 'A' | 'B' | 'C' | 'D') => {
               {{ opcion }}
             </span>
             <span class="text-lg font-medium">
-              {{
-                store.preguntaActual[
-                  `opcion_${opcion.toLowerCase()}` as keyof typeof store.preguntaActual
-                ]
-              }}
+              {{ obtenerTextoOpcion(opcion) }}
             </span>
           </div>
         </div>

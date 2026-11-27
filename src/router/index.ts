@@ -4,12 +4,13 @@ import ControlView from '../components/ControlView.vue'
 import AdminView from '../components/AdminView.vue'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/overlay', name: 'overlay', component: OverlayView },
     { path: '/panel', name: 'panel', component: ControlView },
     { path: '/admin', name: 'admin', component: AdminView },
     { path: '/', redirect: '/panel' },
+    { path: '/:pathMatch(.*)*', redirect: '/panel' },
   ],
 })
 

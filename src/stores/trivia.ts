@@ -2,68 +2,164 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import type { Coleccion, EstadoJuego, Pregunta } from '../types/trivia'
 
+export type OpcionLetra = 'A' | 'B' | 'C' | 'D'
+
+const OPCIONES: OpcionLetra[] = ['A', 'B', 'C', 'D']
+const STORAGE_COLECCIONES = 'trivia_colecciones'
+const STORAGE_ESTADO = 'trivia_estado_juego'
+const STORAGE_5050 = 'trivia_5050_eliminadas'
+const CHANNEL_NAME = 'millonario_tv_sync'
+
+function parseSafe<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
 export const useTriviaStore = defineStore('trivia', () => {
-  const coleccionesGuardadas = localStorage.getItem('trivia_colecciones')
-  const estadoGuardado = localStorage.getItem('trivia_estado_juego')
+  const channel =
+    typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null
+
+  let aplicandoRemoto = false
+
+  const coleccionesDefault: Coleccion[] = [
+    {
+      id: 'default-1',
+      nombre: 'Cultura General',
+      preguntas: [
+        {
+          id: 'p1',
+          enunciado: '¿Cuál es el planeta más cercano al Sol?',
+          opcion_a: 'Venus',
+          opcion_b: 'Mercurio',
+          opcion_c: 'Marte',
+          opcion_d: 'Júpiter',
+          correcta: 'B',
+        },
+      ],
+    },
+  ]
+
+  const estadoDefault: EstadoJuego = {
+    coleccionIdActiva: 'default-1',
+    indicePregunta: 0,
+    opcionPreseleccionada: null,
+    revelarRespuesta: false,
+    comodines: { cincuenta: false, publico: false, llamar: false },
+  }
 
   const colecciones = ref<Coleccion[]>(
-    coleccionesGuardadas
-      ? JSON.parse(coleccionesGuardadas)
-      : [
-          {
-            id: 'default-1',
-            nombre: 'Cultura General',
-            preguntas: [
-              {
-                id: 'p1',
-                enunciado: '¿Cuál es el planeta más cercano al Sol?',
-                opcion_a: 'Venus',
-                opcion_b: 'Mercurio',
-                opcion_c: 'Marte',
-                opcion_d: 'Júpiter',
-                correcta: 'B',
-              },
-            ],
-          },
-        ],
+    parseSafe<Coleccion[]>(
+      typeof window !== 'undefined' ? localStorage.getItem(STORAGE_COLECCIONES) : null,
+      coleccionesDefault,
+    ),
   )
 
-  // FIX 1: Se agrega opcionPreseleccionada explícitamente en el estado inicial
-  const estadoJuego = ref<EstadoJuego>(
-    estadoGuardado
-      ? JSON.parse(estadoGuardado)
-      : {
-          coleccionIdActiva: 'default-1',
-          indicePregunta: 0,
-          opcionPreseleccionada: null,
-          revelarRespuesta: false,
-          comodines: { cincuenta: false, publico: false, llamar: false },
-        },
+  const estadoInicial = parseSafe<EstadoJuego>(
+    typeof window !== 'undefined' ? localStorage.getItem(STORAGE_ESTADO) : null,
+    estadoDefault,
   )
 
-  // Persistencia automática
-  watch(
-    colecciones,
-    (nuevas) => localStorage.setItem('trivia_colecciones', JSON.stringify(nuevas)),
-    { deep: true },
+  const estadoJuego = ref<EstadoJuego>({
+    coleccionIdActiva: estadoInicial.coleccionIdActiva ?? 'default-1',
+    indicePregunta: typeof estadoInicial.indicePregunta === 'number' ? estadoInicial.indicePregunta : 0,
+    opcionPreseleccionada: estadoInicial.opcionPreseleccionada ?? null,
+    revelarRespuesta: Boolean(estadoInicial.revelarRespuesta),
+    comodines: {
+      cincuenta: Boolean(estadoInicial.comodines?.cincuenta),
+      publico: Boolean(estadoInicial.comodines?.publico),
+      llamar: Boolean(estadoInicial.comodines?.llamar),
+    },
+  })
+
+  const opcionesEliminadas5050 = ref<OpcionLetra[]>(
+    parseSafe<OpcionLetra[]>(
+      typeof window !== 'undefined' ? localStorage.getItem(STORAGE_5050) : null,
+      [],
+    ),
   )
 
-  watch(
-    estadoJuego,
-    (nuevo) => localStorage.setItem('trivia_estado_juego', JSON.stringify(nuevo)),
-    { deep: true },
-  )
+  function emitirSync() {
+    if (typeof window === 'undefined' || aplicandoRemoto) return
 
-  // Sincronización instantánea en OBS / Pestañas cruzadas
+    const snapshotColecciones = JSON.parse(JSON.stringify(colecciones.value)) as Coleccion[]
+    const snapshotEstado = JSON.parse(JSON.stringify(estadoJuego.value)) as EstadoJuego
+    const snapshot5050 = [...opcionesEliminadas5050.value]
+
+    localStorage.setItem(STORAGE_COLECCIONES, JSON.stringify(snapshotColecciones))
+    localStorage.setItem(STORAGE_ESTADO, JSON.stringify(snapshotEstado))
+    localStorage.setItem(STORAGE_5050, JSON.stringify(snapshot5050))
+
+    channel?.postMessage({
+      colecciones: snapshotColecciones,
+      estadoJuego: snapshotEstado,
+      opcionesEliminadas5050: snapshot5050,
+    })
+  }
+
+  function ejecutarSinSync(fn: () => void) {
+    aplicandoRemoto = true
+    try {
+      fn()
+    } finally {
+      queueMicrotask(() => {
+        aplicandoRemoto = false
+      })
+    }
+  }
+
+  // Persistencia y sincronización automática
+  watch(colecciones, emitirSync, { deep: true })
+  watch(estadoJuego, emitirSync, { deep: true })
+  watch(opcionesEliminadas5050, emitirSync, { deep: true })
+
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', (e) => {
-      if (e.key === 'trivia_estado_juego' && e.newValue) {
-        estadoJuego.value = JSON.parse(e.newValue)
-      }
-      if (e.key === 'trivia_colecciones' && e.newValue) {
-        colecciones.value = JSON.parse(e.newValue)
-      }
+      ejecutarSinSync(() => {
+        if (e.key === STORAGE_ESTADO && e.newValue) {
+          const parsed = parseSafe<EstadoJuego>(e.newValue, estadoJuego.value)
+          Object.assign(estadoJuego.value, parsed, {
+            comodines: {
+              cincuenta: Boolean(parsed.comodines?.cincuenta),
+              publico: Boolean(parsed.comodines?.publico),
+              llamar: Boolean(parsed.comodines?.llamar),
+            },
+          })
+        }
+        if (e.key === STORAGE_COLECCIONES && e.newValue) {
+          colecciones.value = parseSafe<Coleccion[]>(e.newValue, colecciones.value)
+        }
+        if (e.key === STORAGE_5050 && e.newValue) {
+          opcionesEliminadas5050.value = parseSafe<OpcionLetra[]>(e.newValue, [])
+        }
+      })
     })
+
+    if (channel) {
+      channel.onmessage = (event) => {
+        if (!event.data) return
+        ejecutarSinSync(() => {
+          if (Array.isArray(event.data.colecciones)) {
+            colecciones.value = event.data.colecciones
+          }
+          if (event.data.estadoJuego) {
+            Object.assign(estadoJuego.value, event.data.estadoJuego, {
+              comodines: {
+                cincuenta: Boolean(event.data.estadoJuego.comodines?.cincuenta),
+                publico: Boolean(event.data.estadoJuego.comodines?.publico),
+                llamar: Boolean(event.data.estadoJuego.comodines?.llamar),
+              },
+            })
+          }
+          if (Array.isArray(event.data.opcionesEliminadas5050)) {
+            opcionesEliminadas5050.value = event.data.opcionesEliminadas5050
+          }
+        })
+      }
+    }
   }
 
   // Getters
@@ -75,6 +171,29 @@ export const useTriviaStore = defineStore('trivia', () => {
     if (!coleccionActiva.value) return null
     return coleccionActiva.value.preguntas[estadoJuego.value.indicePregunta] || null
   })
+
+  function limpiarEstadoPregunta() {
+    estadoJuego.value.opcionPreseleccionada = null
+    estadoJuego.value.revelarRespuesta = false
+    opcionesEliminadas5050.value = []
+  }
+
+  function calcularDosIncorrectas(correcta: OpcionLetra): OpcionLetra[] {
+    const incorrectas: OpcionLetra[] = OPCIONES.filter((op) => op !== correcta)
+    const mezcladas = [...incorrectas]
+
+    for (let i = mezcladas.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const actual = mezcladas[i]
+      const candidato = mezcladas[j]
+      if (actual !== undefined && candidato !== undefined) {
+        mezcladas[i] = candidato
+        mezcladas[j] = actual
+      }
+    }
+
+    return mezcladas.slice(0, 2).filter((op): op is OpcionLetra => op !== undefined)
+  }
 
   // Acciones
   function crearColeccion(nombre: string) {
@@ -102,11 +221,11 @@ export const useTriviaStore = defineStore('trivia', () => {
   function seleccionarColeccion(id: string) {
     estadoJuego.value.coleccionIdActiva = id
     estadoJuego.value.indicePregunta = 0
-    estadoJuego.value.opcionPreseleccionada = null
-    estadoJuego.value.revelarRespuesta = false
+    limpiarEstadoPregunta()
   }
 
-  function preseleccionarOpcion(opcion: 'A' | 'B' | 'C' | 'D') {
+  function preseleccionarOpcion(opcion: OpcionLetra) {
+    if (opcionesEliminadas5050.value.includes(opcion)) return
     if (estadoJuego.value.opcionPreseleccionada === opcion) {
       estadoJuego.value.opcionPreseleccionada = null
     } else {
@@ -120,16 +239,14 @@ export const useTriviaStore = defineStore('trivia', () => {
       estadoJuego.value.indicePregunta < coleccionActiva.value.preguntas.length - 1
     ) {
       estadoJuego.value.indicePregunta++
-      estadoJuego.value.opcionPreseleccionada = null
-      estadoJuego.value.revelarRespuesta = false
+      limpiarEstadoPregunta()
     }
   }
 
   function anteriorPregunta() {
     if (estadoJuego.value.indicePregunta > 0) {
       estadoJuego.value.indicePregunta--
-      estadoJuego.value.opcionPreseleccionada = null
-      estadoJuego.value.revelarRespuesta = false
+      limpiarEstadoPregunta()
     }
   }
 
@@ -138,12 +255,33 @@ export const useTriviaStore = defineStore('trivia', () => {
   }
 
   function toggleComodin(tipo: 'cincuenta' | 'publico' | 'llamar') {
+    if (tipo === 'cincuenta') {
+      const activar = !estadoJuego.value.comodines.cincuenta
+      estadoJuego.value.comodines.cincuenta = activar
+
+      if (activar && preguntaActual.value) {
+        const eliminadas = calcularDosIncorrectas(preguntaActual.value.correcta)
+        opcionesEliminadas5050.value = eliminadas
+
+        if (
+          estadoJuego.value.opcionPreseleccionada &&
+          eliminadas.includes(estadoJuego.value.opcionPreseleccionada)
+        ) {
+          estadoJuego.value.opcionPreseleccionada = null
+        }
+      } else {
+        opcionesEliminadas5050.value = []
+      }
+      return
+    }
+
     estadoJuego.value.comodines[tipo] = !estadoJuego.value.comodines[tipo]
   }
 
   return {
     colecciones,
     estadoJuego,
+    opcionesEliminadas5050,
     coleccionActiva,
     preguntaActual,
     crearColeccion,
