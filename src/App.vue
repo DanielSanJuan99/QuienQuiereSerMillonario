@@ -1,68 +1,64 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import OverlayView from './components/OverlayView.vue'
-import ControlView from './components/ControlView.vue'
-import AdminView from './components/AdminView.vue'
+import { useRoute } from 'vue-router'
 
-const currentView = ref('control')
-
-onMounted(() => {
-  const params = new URLSearchParams(window.location.search)
-  const viewParam = params.get('view')
-  if (viewParam && ['overlay', 'control', 'admin'].includes(viewParam)) {
-    currentView.value = viewParam
-  }
-})
-
-const activeComponent = computed(() => {
-  switch (currentView.value) {
-    case 'overlay':
-      return OverlayView
-    case 'admin':
-      return AdminView
-    default:
-      return ControlView
-  }
-})
+const route = useRoute()
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-950">
-    <!-- Barra de navegación sólo visible cuando no es el overlay de OBS -->
-    <nav
-      v-if="currentView !== 'overlay'"
-      class="bg-slate-900 border-b border-slate-800 p-4 flex gap-4 justify-center"
+  <div class="min-h-screen bg-slate-950 font-sans selection:bg-blue-500 selection:text-white">
+    <!-- Navbar visible únicamente fuera del Overlay -->
+    <header
+      v-if="route.path !== '/overlay'"
+      class="bg-slate-900/80 border-b border-slate-800 backdrop-blur-md sticky top-0 z-50"
     >
-      <button
-        @click="currentView = 'control'"
-        :class="[
-          'px-4 py-2 rounded-lg font-bold',
-          currentView === 'control' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white',
-        ]"
-      >
-        🎛️ Panel de Control
-      </button>
-      <button
-        @click="currentView = 'admin'"
-        :class="[
-          'px-4 py-2 rounded-lg font-bold',
-          currentView === 'admin' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white',
-        ]"
-      >
-        📝 Gestor de Preguntas
-      </button>
-      <button
-        @click="currentView = 'overlay'"
-        :class="[
-          'px-4 py-2 rounded-lg font-bold',
-          currentView === 'overlay' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white',
-        ]"
-      >
-        📺 Vista Overlay (OBS)
-      </button>
-    </nav>
+      <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-3 h-3 rounded-full bg-blue-500 animate-pulse"></div>
+          <span
+            class="font-black tracking-wider text-transparent bg-clip-text bg-linear-to-r from-blue-400 to-indigo-400 uppercase text-sm"
+          >
+            Millonario TV
+          </span>
+        </div>
 
-    <!-- Componente activo -->
-    <component :is="activeComponent" />
+        <nav class="flex gap-2">
+          <RouterLink
+            to="/panel"
+            class="px-4 py-2 rounded-lg font-semibold text-sm transition-all duration-200"
+            :class="
+              route.path === '/panel'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            "
+          >
+            🎛️ Panel de Control
+          </RouterLink>
+
+          <RouterLink
+            to="/admin"
+            class="px-4 py-2 rounded-lg font-semibold text-sm transition-all duration-200"
+            :class="
+              route.path === '/admin'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            "
+          >
+            📝 Creador de Preguntas
+          </RouterLink>
+
+          <RouterLink
+            to="/overlay"
+            target="_blank"
+            class="px-4 py-2 rounded-lg font-semibold text-sm text-amber-400 hover:bg-amber-400/10 border border-amber-400/30 transition-all duration-200"
+          >
+            📺 Abrir Overlay (OBS)
+          </RouterLink>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <RouterView />
+    </main>
   </div>
 </template>
