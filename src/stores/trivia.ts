@@ -25,6 +25,62 @@ function parseSafe<T>(raw: string | null, fallback: T): T {
   }
 }
 
+function normalizarPregunta(raw: unknown, fallbackId: string): Pregunta | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const enunciado = typeof obj.enunciado === 'string' ? obj.enunciado.trim() : ''
+  const opcionA = typeof obj.opcion_a === 'string' ? obj.opcion_a.trim() : ''
+  const opcionB = typeof obj.opcion_b === 'string' ? obj.opcion_b.trim() : ''
+  const opcionC = typeof obj.opcion_c === 'string' ? obj.opcion_c.trim() : ''
+  const opcionD = typeof obj.opcion_d === 'string' ? obj.opcion_d.trim() : ''
+  const correctaRaw = typeof obj.correcta === 'string' ? obj.correcta.toUpperCase() : 'A'
+  const correcta: OpcionLetra =
+    correctaRaw === 'A' || correctaRaw === 'B' || correctaRaw === 'C' || correctaRaw === 'D'
+      ? correctaRaw
+      : 'A'
+
+  if (!enunciado) return null
+
+  return {
+    id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : fallbackId,
+    enunciado,
+    opcion_a: opcionA,
+    opcion_b: opcionB,
+    opcion_c: opcionC,
+    opcion_d: opcionD,
+    correcta,
+  }
+}
+
+function normalizarColecciones(raw: unknown, fallback: Coleccion[]): Coleccion[] {
+  if (!Array.isArray(raw)) return fallback
+  const limpias: Coleccion[] = []
+
+  raw.forEach((item, colIdx) => {
+    if (!item || typeof item !== 'object') return
+    const obj = item as Record<string, unknown>
+    const nombre =
+      typeof obj.nombre === 'string' && obj.nombre.trim()
+        ? obj.nombre.trim()
+        : `Colección ${colIdx + 1}`
+    const id =
+      typeof obj.id === 'string' && obj.id.trim() ? obj.id : `col-${colIdx + 1}-${Date.now()}`
+    const preguntasRaw = Array.isArray(obj.preguntas) ? obj.preguntas : []
+    const preguntas: Pregunta[] = []
+
+    preguntasRaw.forEach((pItem, pIdx) => {
+      const normalizada = normalizarPregunta(pItem, `p-${id}-${pIdx + 1}`)
+      if (normalizada) {
+        preguntas.push(normalizada)
+      }
+    })
+
+    limpias.push({ id, nombre, preguntas })
+  })
+
+  return limpias.length > 0 ? limpias : fallback
+}
+
 export const useTriviaStore = defineStore('trivia', () => {
   const channel =
     typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(CHANNEL_NAME) : null
@@ -58,8 +114,11 @@ export const useTriviaStore = defineStore('trivia', () => {
   }
 
   const colecciones = ref<Coleccion[]>(
-    parseSafe<Coleccion[]>(
-      typeof window !== 'undefined' ? localStorage.getItem(STORAGE_COLECCIONES) : null,
+    normalizarColecciones(
+      parseSafe<unknown>(
+        typeof window !== 'undefined' ? localStorage.getItem(STORAGE_COLECCIONES) : null,
+        coleccionesDefault,
+      ),
       coleccionesDefault,
     ),
   )
@@ -70,9 +129,12 @@ export const useTriviaStore = defineStore('trivia', () => {
   )
 
   const estadoJuego = ref<EstadoJuego>({
-    coleccionIdActiva: estadoInicial.coleccionIdActiva ?? 'default-1',
+    coleccionIdActiva: estadoInicial.coleccionIdActiva ?? colecciones.value[0]?.id ?? 'default-1',
     indicePregunta:
-      typeof estadoInicial.indicePregunta === 'number' ? estadoInicial.indicePregunta : 0,
+      typeof estadoInicial.indicePregunta === 'number' &&
+      Number.isFinite(estadoInicial.indicePregunta)
+        ? Math.max(0, Math.trunc(estadoInicial.indicePregunta))
+        : 0,
     opcionPreseleccionada: estadoInicial.opcionPreseleccionada ?? null,
     revelarRespuesta: Boolean(estadoInicial.revelarRespuesta),
     comodines: {
@@ -96,10 +158,14 @@ export const useTriviaStore = defineStore('trivia', () => {
     aplicandoRemoto = true
     try {
       if (Array.isArray(payload.colecciones)) {
-        colecciones.value = payload.colecciones
+        colecciones.value = normalizarColecciones(payload.colecciones, colecciones.value)
       }
       if (payload.estadoJuego) {
+        const idxRaw = Number(payload.estadoJuego.indicePregunta)
         Object.assign(estadoJuego.value, payload.estadoJuego, {
+          indicePregunta: Number.isFinite(idxRaw)
+            ? Math.max(0, Math.trunc(idxRaw))
+            : estadoJuego.value.indicePregunta,
           comodines: {
             cincuenta: Boolean(
               payload.estadoJuego.comodines?.cincuenta ?? estadoJuego.value.comodines.cincuenta,
@@ -114,7 +180,9 @@ export const useTriviaStore = defineStore('trivia', () => {
         })
       }
       if (Array.isArray(payload.opcionesEliminadas5050)) {
-        opcionesEliminadas5050.value = payload.opcionesEliminadas5050
+        opcionesEliminadas5050.value = payload.opcionesEliminadas5050.filter(
+          (op): op is OpcionLetra => op === 'A' || op === 'B' || op === 'C' || op === 'D',
+        )
       }
     } finally {
       queueMicrotask(() => {
@@ -233,13 +301,22 @@ export const useTriviaStore = defineStore('trivia', () => {
   watch(opcionesEliminadas5050, emitirSync, { deep: true })
 
   // Getters
-  const coleccionActiva = computed(() =>
-    colecciones.value.find((c) => c.id === estadoJuego.value.coleccionIdActiva),
-  )
+  const coleccionActiva = computed(() => {
+    const directa = colecciones.value.find((c) => c.id === estadoJuego.value.coleccionIdActiva)
+    if (directa) return directa
+    return colecciones.value[0] ?? null
+  })
 
   const preguntaActual = computed(() => {
-    if (!coleccionActiva.value) return null
-    return coleccionActiva.value.preguntas[estadoJuego.value.indicePregunta] ?? null
+    const col = coleccionActiva.value
+    if (!col || col.preguntas.length === 0) return null
+
+    const idxRaw = Number(estadoJuego.value.indicePregunta)
+    const idxValido = Number.isFinite(idxRaw)
+      ? Math.min(Math.max(0, Math.trunc(idxRaw)), col.preguntas.length - 1)
+      : 0
+
+    return col.preguntas[idxValido] ?? null
   })
 
   function limpiarEstadoPregunta() {
@@ -269,22 +346,32 @@ export const useTriviaStore = defineStore('trivia', () => {
   function crearColeccion(nombre: string) {
     const nueva: Coleccion = {
       id: Date.now().toString(),
-      nombre,
+      nombre: nombre.trim(),
       preguntas: [],
     }
     colecciones.value.push(nueva)
     if (!estadoJuego.value.coleccionIdActiva) {
       estadoJuego.value.coleccionIdActiva = nueva.id
+      estadoJuego.value.indicePregunta = 0
     }
   }
 
   function agregarPregunta(coleccionId: string, pregunta: Omit<Pregunta, 'id'>) {
     const target = colecciones.value.find((c) => c.id === coleccionId)
-    if (target) {
-      target.preguntas.push({
-        ...pregunta,
-        id: Date.now().toString(),
-      })
+    if (!target) return
+
+    target.preguntas.push({
+      ...pregunta,
+      enunciado: pregunta.enunciado.trim(),
+      opcion_a: pregunta.opcion_a.trim(),
+      opcion_b: pregunta.opcion_b.trim(),
+      opcion_c: pregunta.opcion_c.trim(),
+      opcion_d: pregunta.opcion_d.trim(),
+      id: Date.now().toString(),
+    })
+
+    if (estadoJuego.value.coleccionIdActiva === coleccionId && target.preguntas.length === 1) {
+      estadoJuego.value.indicePregunta = 0
     }
   }
 
@@ -293,7 +380,14 @@ export const useTriviaStore = defineStore('trivia', () => {
     if (!coleccion) return
     const index = coleccion.preguntas.findIndex((p) => p.id === preguntaEditada.id)
     if (index !== -1) {
-      coleccion.preguntas[index] = { ...preguntaEditada }
+      coleccion.preguntas[index] = {
+        ...preguntaEditada,
+        enunciado: preguntaEditada.enunciado.trim(),
+        opcion_a: preguntaEditada.opcion_a.trim(),
+        opcion_b: preguntaEditada.opcion_b.trim(),
+        opcion_c: preguntaEditada.opcion_c.trim(),
+        opcion_d: preguntaEditada.opcion_d.trim(),
+      }
     }
   }
 
@@ -301,6 +395,16 @@ export const useTriviaStore = defineStore('trivia', () => {
     const coleccion = colecciones.value.find((c) => c.id === coleccionId)
     if (!coleccion) return
     coleccion.preguntas = coleccion.preguntas.filter((p) => p.id !== preguntaId)
+
+    if (estadoJuego.value.coleccionIdActiva === coleccionId) {
+      if (coleccion.preguntas.length === 0) {
+        estadoJuego.value.indicePregunta = 0
+        limpiarEstadoPregunta()
+      } else if (estadoJuego.value.indicePregunta >= coleccion.preguntas.length) {
+        estadoJuego.value.indicePregunta = coleccion.preguntas.length - 1
+        limpiarEstadoPregunta()
+      }
+    }
   }
 
   function seleccionarColeccion(id: string) {

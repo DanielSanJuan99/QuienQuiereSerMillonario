@@ -7,34 +7,9 @@ const store = useTriviaStore()
 
 const letras: OpcionLetra[] = ['A', 'B', 'C', 'D']
 
-const eliminadas5050 = computed<OpcionLetra[]>(() => {
-  if (!store.estadoJuego.comodines.cincuenta) {
-    return []
-  }
-
-  if (Array.isArray(store.opcionesEliminadas5050) && store.opcionesEliminadas5050.length > 0) {
-    return store.opcionesEliminadas5050
-  }
-
-  const correcta = store.preguntaActual?.correcta
-  if (!correcta) return []
-
-  const incorrectas = letras.filter((op) => op !== correcta)
-  const semillaBase = `${store.preguntaActual?.id ?? ''}-${store.preguntaActual?.enunciado ?? ''}`
-  let hash = 0
-  for (let i = 0; i < semillaBase.length; i++) {
-    hash = (hash * 31 + semillaBase.charCodeAt(i)) >>> 0
-  }
-
-  const copia = [...incorrectas]
-  if (copia.length > 1) {
-    const idx = hash % copia.length
-    const eliminadoExtra = copia.splice(idx, 1)[0]
-    return copia.slice(0, 1).concat(eliminadoExtra ? [eliminadoExtra] : [])
-  }
-
-  return copia.slice(0, 2)
-})
+const eliminadas5050 = computed<OpcionLetra[]>(() =>
+  Array.isArray(store.opcionesEliminadas5050) ? store.opcionesEliminadas5050 : [],
+)
 
 const estaEliminada5050 = (opcion: OpcionLetra) => eliminadas5050.value.includes(opcion)
 
